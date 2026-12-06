@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MemberRole {
+  OWNER
+  STAFF
+}
+
+enum PlatformRole {
+  NONE
+  SUPER_ADMIN
+  SUPPORT
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SubscriptionPlan {
+  STARTER
+  PROFESSIONAL
+  BUSINESS
+}
+
+enum SubscriptionInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum TenantSubscriptionStatus {
+  TRIAL
+  ACTIVE
+  LEGACY
+}
+
+enum SubscriptionInvoiceStatus {
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum PaymentStatus {
+  NOT_REQUIRED
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+enum NotificationType {
+  NEW_BOOKING
+  APPOINTMENT_REMINDER
+  DAILY_SUMMARY
+  BOOKING_STATUS
+}
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  platformRole PlatformRole @default(NONE)
+  failedAttempts Int @default(0)
+  lockedUntil DateTime?
+  sessionVersion Int @default(0)
+
+  members   TenantMember[]
+  auditLogs AuditLog[]
+  passwordResetToken PasswordResetToken?
+  reviewedSubscriptionInvoices SubscriptionInvoice[] @relation("SubscriptionInvoiceReviewer")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model Tenant {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  description String?
+  category    String?
+  city        String?
+  phone       String?
+  email       String?
+  whatsapp    String?
+  instagram   String?
+  logoUrl     String?
+  status      TenantStatus @default(ACTIVE)
+  suspendedAt DateTime?
+  suspendReason String?
+
+  timezone         String  @default("Africa/Nairobi")
+  slotMinutes      Int     @default(30)
+  minNoticeMinutes Int     @default(60)
+  autoConfirm      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+
+  members                TenantMember[]
+  services               Service[]
+  customers              Customer[]
+  bookings               Booking[]
+  hours                  BusinessHours[]
+  blocks                 BlockedTime[]
+  website                TenantWebsite?
+  notificationPreference NotificationPreference?
+  notificationLogs       NotificationLog[]
+  auditLogs              AuditLog[]
+  subscription           TenantSubscription?
+  subscriptionInvoices   SubscriptionInvoice[]
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  tenantId  String?
+  reason    String?
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor  User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([tenantId])
+  @@index([actorId])
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model TenantSubscription {
+  id                 String                  @id @default(cuid())
+  tenantId           String                  @unique
+  plan               SubscriptionPlan?
+  interval           SubscriptionInterval?
+  status             TenantSubscriptionStatus @default(TRIAL)
+  trialEndsAt        DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  tenant  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoices SubscriptionInvoice[]
+
+  @@index([status, trialEndsAt])
+  @@index([status, currentPeriodEnd])
+}
+
+model SubscriptionInvoice {
+  id               String                   @id @default(cuid())
+  tenantId         String
+  subscriptionId   String
+  plan             SubscriptionPlan
+  interval         SubscriptionInterval
+  amountKes        Int
+  paymentReference String                   @unique
+  periodStart      DateTime
+  periodEnd        DateTime
+  status           SubscriptionInvoiceStatus @default(UNDER_REVIEW)
+  reviewNote       String?
+  submittedAt      DateTime                 @default(now())
+  reviewedAt       DateTime?
+  reviewedById     String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription TenantSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  reviewedBy   User?              @relation("SubscriptionInvoiceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([status, createdAt])
+}
+
+model TenantWebsite {
+  id              String    @id @default(cuid())
+  tenantId        String    @unique
+  draftConfig     Json
+  publishedConfig Json?
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model TenantMember {
+  id       String     @id @default(cuid())
+  role     MemberRole @default(OWNER)
+  tenantId String
+  userId   String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+}
+
+model Service {
+  id              String   @id @default(cuid())
+  tenantId        String
+  name            String
+  description     String?
+  durationMin     Int
+  bufferMin       Int      @default(0)
+  priceKes        Int
+  active          Boolean  @default(true)
+  archived        Boolean  @default(false)
+  imageUrl        String?
+  imageStorageKey String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@index([tenantId, active])
+}
+
+model NotificationPreference {
+  id                    String   @id @default(cuid())
+  tenantId              String   @unique
+  email                 String?
+  whatsapp              String?
+  emailBooking          Boolean  @default(true)
+  whatsappBooking       Boolean  @default(true)
+  emailReminder         Boolean  @default(true)
+  whatsappReminder      Boolean  @default(true)
+  emailDailySummary     Boolean  @default(true)
+  whatsappDailySummary  Boolean  @default(true)
+  emailStatusUpdates    Boolean  @default(true)
+  whatsappStatusUpdates Boolean  @default(true)
+  dailySummaryEnabled   Boolean  @default(true)
+  dailySummaryTime      String   @default("07:00")
+  timezone              String   @default("Africa/Nairobi")
+  includePending        Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model NotificationLog {
+  id                String              @id @default(cuid())
+  tenantId          String
+  bookingId         String?
+  idempotencyKey    String              @unique
+  type              NotificationType
+  channel           NotificationChannel
+  recipient         String
+  status            NotificationStatus  @default(PENDING)
+  payload           Json?
+  providerMessageId String?
+  errorMessage      String?
+  attemptCount      Int                 @default(0)
+  scheduledAt       DateTime
+  nextAttemptAt     DateTime            @default(now())
+  sentAt            DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([bookingId, type, status])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  phone     String
+  email     String?
+  notes     String?
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([tenantId, phone])
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  tenantId      String
+  serviceId     String
+  customerId    String
+  startsAt      DateTime
+  endsAt        DateTime
+  status        BookingStatus @default(PENDING)
+  paymentStatus PaymentStatus @default(NOT_REQUIRED)
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  service          Service           @relation(fields: [serviceId], references: [id])
+  customer         Customer          @relation(fields: [customerId], references: [id])
+  notificationLogs NotificationLog[]
+
+  @@index([tenantId, startsAt])
+  @@index([customerId])
+}
+
+model BusinessHours {
+  id          String @id @default(cuid())
+  tenantId    String
+  dayOfWeek   Int
+  startMinute Int
+  endMinute   Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, dayOfWeek])
+}
+
+model BlockedTime {
+  id       String   @id @default(cuid())
+  tenantId String
+  startsAt DateTime
+  endsAt   DateTime
+  reason   String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startsAt])
+}
