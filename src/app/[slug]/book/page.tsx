@@ -6,7 +6,28 @@ import { fmtTime, todayStr } from "@/lib/time";
 import { getSlots } from "@/lib/slots";
 import { getBookingCapacity } from "@/lib/subscription-entitlements";
 import { hasReachedPlanLimit } from "@/lib/subscription-plans";
-export const metadata = { title: "Book an appointment" };
+import type { Metadata } from "next";
+import { getCanonicalUrl } from "@/lib/seo";
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const tenant = await db.tenant.findUnique({
+    where: { slug },
+    select: { status: true, website: { select: { publishedAt: true } } },
+  });
+  const isPublished = tenant?.status === "ACTIVE"
+    && tenant.website?.publishedAt !== null
+    && tenant.website?.publishedAt !== undefined;
+  if (!isPublished) {
+    return { title: "Book an appointment", robots: { index: false, follow: false } };
+  }
+
+  const canonicalUrl = getCanonicalUrl(`/${encodeURIComponent(slug)}/book`);
+  return {
+    title: "Book an appointment",
+    robots: { index: true, follow: true },
+    alternates: canonicalUrl ? { canonical: canonicalUrl } : undefined,
+  };
+}
 export default async function Book({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ service?: string }> }) {
   const t = await db.tenant.findUnique({ where: { slug: (await params).slug }, include: { services: { where: { active: true, archived: false }, orderBy: { createdAt: "asc" } } } }); if (!t) notFound();
   if (t.status === "SUSPENDED") return <main className="container-narrow py-20 text-center"><h1>This business is not accepting bookings right now</h1></main>;

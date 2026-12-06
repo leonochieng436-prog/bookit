@@ -4,7 +4,7 @@ import { CalendarDays, Check, Clock3, MessageCircle, UserRound } from "lucide-re
 import { db } from "@/lib/db";
 import { fmtDate, fmtTime } from "@/lib/time";
 import { kes } from "@/lib/util";
-export const metadata = { title: "Booking confirmed", robots: { index: false } };
+export const metadata = { title: "Booking confirmed", robots: { index: false, follow: false } };
 export default async function Booked({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const b = await db.booking.findFirst({ where: { id, tenant: { slug } }, include: { service: true, tenant: true, customer: true } }); if (!b) notFound();

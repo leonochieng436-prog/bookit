@@ -1,7 +1,9 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import PricingPlans from "./PricingPlans";
 import BackToTopButton from "@/components/BackToTopButton";
 import BookitLogo from "@/components/BookitLogo";
+import { getCanonicalUrl } from "@/lib/seo";
 import {
   FaFacebookF,
   FaInstagram,
@@ -33,6 +35,13 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+
+const canonicalUrl = getCanonicalUrl("/");
+export const metadata: Metadata = {
+  robots: { index: true, follow: true },
+  alternates: canonicalUrl ? { canonical: canonicalUrl } : undefined,
+  openGraph: canonicalUrl ? { url: canonicalUrl } : undefined,
+};
 
 const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 

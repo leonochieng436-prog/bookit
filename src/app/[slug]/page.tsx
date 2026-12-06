@@ -5,9 +5,38 @@ import { db } from "@/lib/db";
 import { kes } from "@/lib/util";
 import WebsiteRenderer from "@/components/WebsiteRenderer";
 import { defaultWebsiteConfig, websiteConfigSchema } from "@/lib/website-config";
+import { getCanonicalUrl } from "@/lib/seo";
 type Props = { params: Promise<{ slug: string }> };
 const get = (slug: string) => db.tenant.findUnique({ where: { slug }, include: { services: { where: { active: true, archived: false }, orderBy: { createdAt: "asc" } } } });
-export async function generateMetadata({ params }: Props): Promise<Metadata> { const t = await get((await params).slug); return t ? t.status === "SUSPENDED" ? { title: "This business is not accepting bookings right now" } : { title: t.name, description: t.description ?? `Book ${t.name} online.` } : {}; }
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const slug = (await params).slug;
+  const tenant = await db.tenant.findUnique({
+    where: { slug },
+    select: {
+      name: true,
+      description: true,
+      status: true,
+      website: { select: { publishedAt: true } },
+    },
+  });
+  if (!tenant) return { robots: { index: false, follow: false } };
+  if (tenant.status === "SUSPENDED") {
+    return {
+      title: "This business is not accepting bookings right now",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const isPublished = tenant.website?.publishedAt !== null && tenant.website?.publishedAt !== undefined;
+  const canonicalUrl = isPublished ? getCanonicalUrl(`/${encodeURIComponent(slug)}`) : undefined;
+  return {
+    title: tenant.name,
+    description: tenant.description ?? `Book ${tenant.name} online.`,
+    robots: { index: isPublished, follow: isPublished },
+    alternates: canonicalUrl ? { canonical: canonicalUrl } : undefined,
+    openGraph: canonicalUrl ? { url: canonicalUrl } : undefined,
+  };
+}
 export default async function Public({ params }: Props) {
   const t = await get((await params).slug); if (!t) notFound();
   if (t.status === "SUSPENDED") return <main className="container-narrow py-20 text-center"><h1>This business is not accepting bookings right now</h1></main>;
